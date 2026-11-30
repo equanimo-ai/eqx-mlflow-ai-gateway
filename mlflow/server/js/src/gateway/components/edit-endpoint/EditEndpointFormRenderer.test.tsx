@@ -7,6 +7,7 @@ import { EditEndpointFormRenderer } from './EditEndpointFormRenderer';
 import type { EditEndpointFormData } from '../../hooks/useEditEndpointForm';
 import type { Endpoint } from '../../types';
 
+jest.mock('../../hooks/useHideGatewayNavigation', () => ({ useHideGatewayNavigation: () => false }));
 jest.mock('./TrafficSplitConfigurator', () => ({ TrafficSplitConfigurator: () => null }));
 jest.mock('./FallbackModelsConfigurator', () => ({ FallbackModelsConfigurator: () => null }));
 jest.mock('./StarterCodeCard', () => ({ StarterCodeCard: () => null }));

@@ -11,6 +11,7 @@ import {
   useDesignSystemTheme,
 } from '@databricks/design-system';
 import { GatewayLabel } from '../../common/components/GatewayNewTag';
+import { useHideGatewayNavigation } from '../hooks/useHideGatewayNavigation';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { createTraceMetadataFilter, AUTH_USER_ID_METADATA_KEY } from '@databricks/web-shared/model-trace-explorer';
 import { useEndpointsQuery } from '../hooks/useEndpointsQuery';
@@ -110,6 +111,7 @@ const UsageEmptyState = ({
 
 export const GatewayUsagePage = () => {
   const { theme } = useDesignSystemTheme();
+  const hideNavigation = useHideGatewayNavigation();
   const intl = useIntl();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null);
@@ -278,13 +280,15 @@ export const GatewayUsagePage = () => {
         }}
       >
         <div css={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.xs, marginBottom: theme.spacing.md }}>
-          <Breadcrumb includeTrailingCaret>
-            <Breadcrumb.Item>
-              <Link componentId="mlflow.gateway.usage.breadcrumb_gateway_link" to={GatewayRoutes.gatewayPageRoute}>
-                <GatewayLabel />
-              </Link>
-            </Breadcrumb.Item>
-          </Breadcrumb>
+          {!hideNavigation && (
+            <Breadcrumb includeTrailingCaret>
+              <Breadcrumb.Item>
+                <Link componentId="mlflow.gateway.usage.breadcrumb_gateway_link" to={GatewayRoutes.gatewayPageRoute}>
+                  <GatewayLabel />
+                </Link>
+              </Breadcrumb.Item>
+            </Breadcrumb>
+          )}
           <div css={{ display: 'flex', gap: theme.spacing.sm, alignItems: 'center' }}>
             <div
               css={{

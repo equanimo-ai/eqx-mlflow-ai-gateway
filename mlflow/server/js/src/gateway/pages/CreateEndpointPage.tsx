@@ -10,10 +10,12 @@ import { getReadableErrorMessage } from '../utils/errorUtils';
 import { EndpointFormRenderer } from '../components/endpoint-form';
 import GatewayRoutes from '../routes';
 import { GatewayLabel } from '../../common/components/GatewayNewTag';
+import { useHideGatewayNavigation } from '../hooks/useHideGatewayNavigation';
 import type { CodingAgentType } from '../types';
 
 const CreateEndpointPage = () => {
   const { theme } = useDesignSystemTheme();
+  const hideNavigation = useHideGatewayNavigation();
   const navigate = useNavigate();
   const location = useLocation();
   const prefill = parsePrefillState(location.state);
@@ -43,14 +45,16 @@ const CreateEndpointPage = () => {
       <FormProvider {...form}>
         <div css={{ padding: theme.spacing.md }}>
           <Breadcrumb includeTrailingCaret>
-            <Breadcrumb.Item>
-              <Link
-                componentId="mlflow.gateway.create_endpoint.breadcrumb_gateway_link"
-                to={GatewayRoutes.gatewayPageRoute}
-              >
-                <GatewayLabel />
-              </Link>
-            </Breadcrumb.Item>
+            {!hideNavigation && (
+              <Breadcrumb.Item>
+                <Link
+                  componentId="mlflow.gateway.create_endpoint.breadcrumb_gateway_link"
+                  to={GatewayRoutes.gatewayPageRoute}
+                >
+                  <GatewayLabel />
+                </Link>
+              </Breadcrumb.Item>
+            )}
             <Breadcrumb.Item>
               <Link
                 componentId="mlflow.gateway.create_endpoint.breadcrumb_endpoints_link"
