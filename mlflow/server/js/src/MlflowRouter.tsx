@@ -18,6 +18,7 @@ import {
 import { useWorkflowType, WorkflowType, WorkflowTypeProvider } from './common/contexts/WorkflowTypeContext';
 import { MlflowSidebarContext } from './common/contexts/MlflowSidebarContext';
 import { shouldEnableWorkflowBasedNavigation } from './common/utils/FeatureUtils';
+import { isEmbeddedMode } from './common/utils/embeddedMode';
 import {
   SERVER_FEATURE_KEYS,
   useFeatureEnabled,
@@ -80,6 +81,7 @@ const MlflowRootLayout = ({
   const { theme } = useDesignSystemTheme();
   const { workflowType } = useWorkflowType();
   const gatewayOnly = useFeatureEnabled(SERVER_FEATURE_KEYS.GATEWAY_ONLY, false);
+  const hideNavigation = gatewayOnly || isEmbeddedMode();
 
   // Expose the app-shell sidebar toggle so deep pages (e.g. the review-queue
   // focused view) can collapse it and restore the prior state. See
@@ -105,14 +107,18 @@ const MlflowRootLayout = ({
                     : theme.colors.backgroundSecondary,
               }}
             >
-              <MlflowSidebar showSidebar={showSidebar} setShowSidebar={setShowSidebar} />
+              {!hideNavigation && <MlflowSidebar showSidebar={showSidebar} setShowSidebar={setShowSidebar} />}
               <main
                 css={{
                   width: '100%',
                   backgroundColor: theme.colors.backgroundPrimary,
-                  margin: theme.spacing.sm,
-                  borderRadius: theme.borders.borderRadiusMd,
-                  boxShadow: theme.shadows.md,
+                  ...(hideNavigation
+                    ? {}
+                    : {
+                        margin: theme.spacing.sm,
+                        borderRadius: theme.borders.borderRadiusMd,
+                        boxShadow: theme.shadows.md,
+                      }),
                   overflowX: 'auto',
                 }}
               >
