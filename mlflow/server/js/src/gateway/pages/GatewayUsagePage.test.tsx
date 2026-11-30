@@ -5,6 +5,7 @@ import { GatewayUsagePage } from './GatewayUsagePage';
 import { MemoryRouter } from '../../common/utils/RoutingUtils';
 
 // Mock GatewayChartsPanel
+jest.mock('../hooks/useHideGatewayNavigation', () => ({ useHideGatewayNavigation: () => false }));
 jest.mock('../components/GatewayChartsPanel', () => ({
   GatewayChartsPanel: ({ additionalControls }: { additionalControls?: React.ReactNode }) => (
     <div data-testid="gateway-charts-panel">

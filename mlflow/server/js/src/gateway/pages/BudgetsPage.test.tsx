@@ -6,6 +6,7 @@ import BudgetsPage from './BudgetsPage';
 
 // Mock useBudgetsPage hook
 const mockUseBudgetsPage = jest.fn();
+jest.mock('../hooks/useHideGatewayNavigation', () => ({ useHideGatewayNavigation: () => false }));
 jest.mock('../hooks/useBudgetsPage', () => ({
   useBudgetsPage: () => mockUseBudgetsPage(),
 }));

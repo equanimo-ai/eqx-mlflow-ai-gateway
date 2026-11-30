@@ -19,6 +19,7 @@ import GatewayRoutes from '../../routes';
 import Routes from '../../../experiment-tracking/routes';
 import { SETTINGS_SECTION_LLM_CONNECTIONS } from '../../../settings/settingsSectionConstants';
 import { GatewayLabel } from '../../../common/components/GatewayNewTag';
+import { useHideGatewayNavigation } from '../../hooks/useHideGatewayNavigation';
 import { AssistantAwareActionBar } from '../../../common/components/AssistantAwareActionBar';
 import { LongFormSummary } from '../../../common/components/long-form/LongFormSummary';
 import type { EditEndpointFormData } from '../../hooks/useEditEndpointForm';
@@ -132,6 +133,7 @@ export const EditEndpointFormRenderer = ({
   onUsageTrackingUpdate,
 }: EditEndpointFormRendererProps) => {
   const { theme } = useDesignSystemTheme();
+  const hideNavigation = useHideGatewayNavigation();
   const intl = useIntl();
   const [searchParams, setSearchParams] = useSearchParams();
   const VALID_TABS = ['overview', 'guardrails', 'usage', 'traces'] as const;
@@ -233,14 +235,16 @@ export const EditEndpointFormRenderer = ({
     <div css={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', flex: 1 }}>
       <div css={{ padding: theme.spacing.md }}>
         <Breadcrumb includeTrailingCaret>
-          <Breadcrumb.Item>
-            <Link
-              componentId="mlflow.gateway.edit_endpoint.breadcrumb_gateway_link"
-              to={GatewayRoutes.gatewayPageRoute}
-            >
-              <GatewayLabel />
-            </Link>
-          </Breadcrumb.Item>
+          {!hideNavigation && (
+            <Breadcrumb.Item>
+              <Link
+                componentId="mlflow.gateway.edit_endpoint.breadcrumb_gateway_link"
+                to={GatewayRoutes.gatewayPageRoute}
+              >
+                <GatewayLabel />
+              </Link>
+            </Breadcrumb.Item>
+          )}
           <Breadcrumb.Item>
             <Link
               componentId="mlflow.gateway.edit_endpoint.breadcrumb_endpoints_link"

@@ -2,6 +2,7 @@ import { Breadcrumb, Button, CreditCardIcon, Tabs, Typography, useDesignSystemTh
 import { FormattedMessage } from 'react-intl';
 import { Link, useSearchParams } from '../../common/utils/RoutingUtils';
 import { GatewayLabel } from '../../common/components/GatewayNewTag';
+import { useHideGatewayNavigation } from '../hooks/useHideGatewayNavigation';
 import GatewayRoutes from '../routes';
 import { withErrorBoundary } from '../../common/utils/withErrorBoundary';
 import ErrorUtils from '../../common/utils/ErrorUtils';
@@ -16,6 +17,7 @@ const VALID_TABS = ['policies', 'alerts'] as const;
 
 const BudgetsPage = () => {
   const { theme } = useDesignSystemTheme();
+  const hideNavigation = useHideGatewayNavigation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabParam = searchParams.get('tab');
@@ -46,13 +48,15 @@ const BudgetsPage = () => {
         }}
       >
         <div css={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.xs, marginBottom: theme.spacing.md }}>
-          <Breadcrumb includeTrailingCaret>
-            <Breadcrumb.Item>
-              <Link componentId="mlflow.gateway.budgets.breadcrumb_gateway_link" to={GatewayRoutes.gatewayPageRoute}>
-                <GatewayLabel />
-              </Link>
-            </Breadcrumb.Item>
-          </Breadcrumb>
+          {!hideNavigation && (
+            <Breadcrumb includeTrailingCaret>
+              <Breadcrumb.Item>
+                <Link componentId="mlflow.gateway.budgets.breadcrumb_gateway_link" to={GatewayRoutes.gatewayPageRoute}>
+                  <GatewayLabel />
+                </Link>
+              </Breadcrumb.Item>
+            </Breadcrumb>
+          )}
           <div css={{ display: 'flex', gap: theme.spacing.sm, alignItems: 'center' }}>
             <div
               css={{
