@@ -97,16 +97,18 @@ const GatewayPage = () => {
                     }}
                   >
                     <div css={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.xs }}>
-                      <Breadcrumb includeTrailingCaret>
-                        <Breadcrumb.Item>
-                          <Link
-                            componentId="mlflow.gateway.endpoints.breadcrumb_gateway_link"
-                            to={GatewayRoutes.gatewayPageRoute}
-                          >
-                            <GatewayLabel />
-                          </Link>
-                        </Breadcrumb.Item>
-                      </Breadcrumb>
+                      {!hideNavigation && (
+                        <Breadcrumb includeTrailingCaret>
+                          <Breadcrumb.Item>
+                            <Link
+                              componentId="mlflow.gateway.endpoints.breadcrumb_gateway_link"
+                              to={GatewayRoutes.gatewayPageRoute}
+                            >
+                              <GatewayLabel />
+                            </Link>
+                          </Breadcrumb.Item>
+                        </Breadcrumb>
+                      )}
                       <div css={{ display: 'flex', gap: theme.spacing.sm, alignItems: 'center' }}>
                         <div
                           css={{
