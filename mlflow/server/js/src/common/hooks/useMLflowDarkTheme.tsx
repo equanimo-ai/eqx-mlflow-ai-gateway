@@ -1,5 +1,6 @@
 import { Global } from '@emotion/react';
 import { useEffect, useState } from 'react';
+import { isEmbeddedMode } from '../utils/embeddedMode';
 
 // bundled JS needs to read this key in order to enable dark mode
 const databricksDarkModePrefLocalStorageKey = 'databricks-dark-mode-pref';
@@ -21,7 +22,12 @@ export const useMLflowDarkTheme = (): [
   React.Dispatch<React.SetStateAction<boolean>>,
   React.ComponentType<React.PropsWithChildren<unknown>>,
 ] => {
+  const embedded = isEmbeddedMode();
   const [isDarkTheme, setIsDarkTheme] = useState(() => {
+    // Embedded in another app: always light, ignoring stored and system preferences.
+    if (embedded) {
+      return false;
+    }
     // If the user has explicitly set a preference, use that.
     // eslint-disable-next-line @databricks/no-direct-storage -- go/no-direct-storage
     const darkModePref = localStorage.getItem(darkModePrefLocalStorageKey);
@@ -35,12 +41,16 @@ export const useMLflowDarkTheme = (): [
   useEffect(() => {
     // Update the theme when the user changes their system preference.
     document.body.classList.toggle(darkModeBodyClassName, isDarkTheme);
+    // Embedded mode must not overwrite the preference used when the UI is opened directly.
+    if (embedded) {
+      return;
+    }
     // Persist the user's preference in local storage.
     // eslint-disable-next-line @databricks/no-direct-storage -- go/no-direct-storage
     localStorage.setItem(darkModePrefLocalStorageKey, isDarkTheme ? 'true' : 'false');
     // eslint-disable-next-line @databricks/no-direct-storage -- go/no-direct-storage
     localStorage.setItem(databricksDarkModePrefLocalStorageKey, isDarkTheme ? 'dark' : 'light');
-  }, [isDarkTheme]);
+  }, [isDarkTheme, embedded]);
 
   return [isDarkTheme, setIsDarkTheme, DarkModeStylesComponent];
 };

@@ -14,11 +14,15 @@ import BudgetsPage from './BudgetsPage';
 import GatewayUsagePage from './GatewayUsagePage';
 import GatewayRoutes from '../routes';
 import { shouldEnableWorkflowBasedNavigation } from '../../common/utils/FeatureUtils';
+import { isEmbeddedMode } from '../../common/utils/embeddedMode';
+import { SERVER_FEATURE_KEYS, useFeatureEnabled } from '../../experiment-tracking/hooks/useServerInfo';
 
 const GatewayPage = () => {
   const { theme } = useDesignSystemTheme();
   const location = useLocation();
   const { data: secretsConfig, isLoading: isLoadingConfig } = useSecretsConfigQuery();
+  const gatewayOnly = useFeatureEnabled(SERVER_FEATURE_KEYS.GATEWAY_ONLY, false);
+  const hideNavigation = gatewayOnly || isEmbeddedMode();
 
   const activeTab: GatewayTab = useMemo(() => {
     if (location.pathname.includes('/usage')) {
@@ -76,7 +80,7 @@ const GatewayPage = () => {
   return (
     <ScrollablePageWrapper css={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <div css={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        {!enableWorkflowBasedNavigation && <GatewaySideNav activeTab={activeTab} />}
+        {!enableWorkflowBasedNavigation && !hideNavigation && <GatewaySideNav activeTab={activeTab} />}
         <div css={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {isNestedRoute ? (
             <Outlet />
