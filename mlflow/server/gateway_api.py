@@ -50,6 +50,7 @@ from mlflow.gateway.constants import (
     SYSTEM_ONE_CHAT_ROUTE_REJECTION_DETAIL,
     GatewayCaller,
 )
+from mlflow.gateway.eqx_ai_events import schedule_gateway_event
 from mlflow.gateway.guardrail_utils import (
     extract_auth_headers,
     load_guardrails,
@@ -314,6 +315,10 @@ def _record_gateway_invocation(invocation_type: GatewayInvocationType) -> Callab
                         provider_call_duration_ms.get()
                     )
 
+            if request is not None:
+                schedule_gateway_event(
+                    request, get_body=_get_request_body, is_streaming=is_streaming
+                )
             return result
 
         return wrapper
