@@ -2099,20 +2099,17 @@ MLFLOW_SKILL_CONTENT_MAX_DECOMPRESSED_SIZE = _EnvironmentVariable(
     "MLFLOW_SKILL_CONTENT_MAX_DECOMPRESSED_SIZE", int, 25 * 1024**2
 )
 
-#: Base URL of the Equanimo AI event pipeline (for example
-#: ``https://api.dev.equanimo.io/ai-events``). When set together with
-#: ``MLFLOW_EQX_AI_EVENTS_API_KEY``, every successful AI Gateway invocation is sent to the
-#: pipeline as a canonical v2 ``gateway`` event, in the background and without waiting for the
-#: pipeline's response. (default: ``""``, meaning disabled)
+#: Base URL of the Equanimo AI event pipeline. When set together with
+#: ``MLFLOW_EQX_AI_EVENTS_API_KEY``, every successful AI Gateway invocation is sent to it as a
+#: canonical v2 ``ai-gateway`` event, in the background. (default: ``""``, meaning disabled)
 MLFLOW_EQX_AI_EVENTS_URL = _EnvironmentVariable("MLFLOW_EQX_AI_EVENTS_URL", str, "")
 
-#: Tenant API key for the AI event pipeline, exchanged at ``/v1/bootstrap/api-key`` for a session
-#: token. The token's tenant becomes the events' ``tenantId``. (default: ``""``)
+#: Key sent as ``X-Eqx-Api-Key`` to the AI event pipeline. (default: ``""``)
 MLFLOW_EQX_AI_EVENTS_API_KEY = _EnvironmentVariable("MLFLOW_EQX_AI_EVENTS_API_KEY", str, "")
 
-#: Pipeline route that AI Gateway events are posted to. (default: ``"/v1/events/gateway/stream"``)
+#: Pipeline route that AI Gateway events are posted to. (default: ``"/v1/demo/ai-gateway/events"``)
 MLFLOW_EQX_AI_EVENTS_PATH = _EnvironmentVariable(
-    "MLFLOW_EQX_AI_EVENTS_PATH", str, "/v1/events/gateway/stream"
+    "MLFLOW_EQX_AI_EVENTS_PATH", str, "/v1/demo/ai-gateway/events"
 )
 
 #: Timeout in seconds for each call to the AI event pipeline. Calls run in the background, so

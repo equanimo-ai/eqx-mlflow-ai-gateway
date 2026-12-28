@@ -2,26 +2,19 @@
 Fire-and-forget export of AI Gateway invocations to the Equanimo AI event pipeline.
 
 Each successful gateway invocation becomes one canonical v2 event envelope
-(``CanonicalEventEnvelope`` in ``@apc/shared``, ``sourceType: "gateway"``) posted to the
-pipeline's gateway stream route. The post runs in a background task: the gateway never waits for
-it, and any failure is logged and dropped. The pipeline answers with an SSE stream (classification
-and policy evaluation); only the status line is read, and the pipeline finishes its work even after
-the connection closes.
+(``CanonicalEventEnvelope`` in ``@apc/shared``, ``sourceType: "ai-gateway"``). The post runs in a
+background task: the gateway never waits for it, and any failure is logged and dropped.
 
-Authentication uses a tenant API key exchanged at ``/v1/bootstrap/api-key`` for an HS256 session
-token, which is cached until shortly before it expires. The token's ``tenant_id`` claim is the
-envelope's ``tenantId``, since the pipeline rejects an envelope whose tenant differs from the
-token's.
+DEMO ONLY: authentication is one static key shared with the pipeline, which files every event under
+its configured demo tenant. Per-gateway API keys replace this.
 """
 
 import asyncio
-import base64
 import hashlib
 import itertools
 import json
 import logging
 import socket
-import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -41,15 +34,14 @@ from mlflow.environment_variables import (
 _logger = logging.getLogger(__name__)
 
 CANONICAL_ENVELOPE_SCHEMA_VERSION = "2.0"
-BOOTSTRAP_API_KEY_PATH = "/v1/bootstrap/api-key"
 # MAX_ENVELOPE_BYTES in @apc/shared: a larger body is described (hash, size) but not shipped.
 MAX_RAW_PAYLOAD_BYTES = 256 * 1024
-# Refresh the session token this long before it expires.
-_TOKEN_REFRESH_MARGIN_SECONDS = 60
-# Used when the session token carries no readable `exp`.
-_DEFAULT_TOKEN_TTL_SECONDS = 300
 _BODY_READ_TIMEOUT_SECONDS = 5
 _SHUTDOWN_GRACE_SECONDS = 2
+# Events held while the pipeline is slow or down; beyond this new ones are dropped.
+_MAX_PENDING_TASKS = 100
+# The demo route replaces this with its own tenant.
+_PLACEHOLDER_TENANT_ID = "t_demo"
 
 # One session per server process, with `sequence` counting its events.
 _SESSION_ID = str(uuid.uuid4())
@@ -64,16 +56,6 @@ def is_enabled() -> bool:
     return bool(MLFLOW_EQX_AI_EVENTS_URL.get() and MLFLOW_EQX_AI_EVENTS_API_KEY.get())
 
 
-def _jwt_claims(token: str) -> dict[str, Any]:
-    # Read-only peek at our own session token's claims; the pipeline verifies it.
-    try:
-        payload = token.split(".")[1]
-        payload += "=" * (-len(payload) % 4)
-        return json.loads(base64.urlsafe_b64decode(payload))
-    except Exception:
-        return {}
-
-
 def _transport_of(url: str) -> str:
     scheme = urlparse(url).scheme.lower()
     return scheme if scheme in {"http", "https", "ws", "wss"} else "https"
@@ -81,7 +63,6 @@ def _transport_of(url: str) -> str:
 
 def build_gateway_event(
     *,
-    tenant_id: str,
     body: dict[str, Any],
     target_url: str,
     http_method: str,
@@ -92,6 +73,7 @@ def build_gateway_event(
     request_id: str | None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    target_url = target_url.split("?", 1)[0]
     raw_payload = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
     payload_bytes = raw_payload.encode("utf-8")
     event_id = str(uuid.uuid4())
@@ -111,13 +93,13 @@ def build_gateway_event(
             "eventId": event_id,
             "sessionId": _SESSION_ID,
             "sequence": next(_sequence),
-            "tenantId": tenant_id,
+            "tenantId": _PLACEHOLDER_TENANT_ID,
             "userId": user_id or "gateway",
             "deviceId": _DEVICE_ID,
             "eventType": "request",
             "eventTimestamp": timestamp.replace("+00:00", "Z"),
             "direction": "outbound",
-            "sourceType": "gateway",
+            "sourceType": "ai-gateway",
             "wire": {
                 "transport": _transport_of(target_url),
                 "targetUrl": target_url,
@@ -135,10 +117,6 @@ def build_gateway_event(
 
 class AiEventsClient:
     def __init__(self) -> None:
-        self._token: str | None = None
-        self._tenant_id: str | None = None
-        self._token_expires_at = 0.0
-        self._token_lock: asyncio.Lock | None = None
         self._session: aiohttp.ClientSession | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -150,7 +128,6 @@ class AiEventsClient:
             self._session = aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=MLFLOW_EQX_AI_EVENTS_TIMEOUT_SECONDS.get())
             )
-            self._token_lock = asyncio.Lock()
         return self._session
 
     async def aclose(self) -> None:
@@ -158,64 +135,14 @@ class AiEventsClient:
             await self._session.close()
         self._session = None
 
-    def invalidate_token(self) -> None:
-        self._token = None
-        self._token_expires_at = 0.0
-
-    async def _get_credentials(self, session: aiohttp.ClientSession) -> tuple[str, str] | None:
-        async with self._token_lock:
-            if self._token and self._tenant_id and time.time() < self._token_expires_at:
-                return self._token, self._tenant_id
-            url = MLFLOW_EQX_AI_EVENTS_URL.get().rstrip("/") + BOOTSTRAP_API_KEY_PATH
-            async with session.get(
-                url, headers={"X-APC-Api-Key": MLFLOW_EQX_AI_EVENTS_API_KEY.get()}
-            ) as resp:
-                if resp.status != 200:
-                    _logger.warning(
-                        "AI event pipeline rejected the API key bootstrap (HTTP %s); "
-                        "gateway events are not being sent",
-                        resp.status,
-                    )
-                    return None
-                data = await resp.json()
-            token = data.get("jwt")
-            if not isinstance(token, str) or not token:
-                _logger.warning("AI event pipeline bootstrap returned no session token")
-                return None
-            claims = _jwt_claims(token)
-            tenant_id = claims.get("tenant_id") or (data.get("config") or {}).get("tenantId")
-            if not isinstance(tenant_id, str) or not tenant_id:
-                _logger.warning("AI event pipeline session token carries no tenant id")
-                return None
-            exp = claims.get("exp")
-            expires_at = (
-                float(exp)
-                if isinstance(exp, (int, float))
-                else time.time() + _DEFAULT_TOKEN_TTL_SECONDS
-            )
-            self._token = token
-            self._tenant_id = tenant_id
-            self._token_expires_at = expires_at - _TOKEN_REFRESH_MARGIN_SECONDS
-            return token, tenant_id
-
-    async def send(self, build_envelope: Callable[[str], dict[str, Any]]) -> None:
-        session = self._get_session()
-        credentials = await self._get_credentials(session)
-        if credentials is None:
-            return
-        token, tenant_id = credentials
-        envelope = build_envelope(tenant_id)
+    async def send(self, envelope: dict[str, Any]) -> None:
         url = MLFLOW_EQX_AI_EVENTS_URL.get().rstrip("/") + MLFLOW_EQX_AI_EVENTS_PATH.get()
-        # Leaving the context after the status line closes the connection without reading the
-        # SSE stream: this is the "don't wait for the response" part.
-        async with session.post(
-            url,
-            json=envelope,
-            headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
+        headers = {"X-Eqx-Api-Key": MLFLOW_EQX_AI_EVENTS_API_KEY.get()}
+        # A redirect would carry the key to another host.
+        async with self._get_session().post(
+            url, json=envelope, headers=headers, allow_redirects=False
         ) as resp:
-            if resp.status == 401:
-                self.invalidate_token()
-            if resp.status >= 400:
+            if resp.status >= 300:
                 _logger.warning(
                     "AI event pipeline rejected gateway event %s (HTTP %s)",
                     envelope["event"]["eventId"],
@@ -238,20 +165,18 @@ async def _emit(
         state = request.state
         provider = getattr(state, "provider", None)
 
-        def build(tenant_id: str) -> dict[str, Any]:
-            return build_gateway_event(
-                tenant_id=tenant_id,
-                body=body,
-                target_url=str(request.url),
-                http_method=request.method,
-                is_streaming=is_streaming,
-                user_id=getattr(state, "username", None),
-                provider=str(provider) if provider else None,
-                endpoint_name=request.path_params.get("endpoint_name"),
-                request_id=request.headers.get("x-request-id"),
-            )
+        envelope = build_gateway_event(
+            body=body,
+            target_url=str(request.url),
+            http_method=request.method,
+            is_streaming=is_streaming,
+            user_id=getattr(state, "username", None),
+            provider=str(provider) if provider else None,
+            endpoint_name=request.path_params.get("endpoint_name"),
+            request_id=request.headers.get("x-request-id"),
+        )
 
-        await _client.send(build)
+        await _client.send(envelope)
     except Exception as e:
         # Never surfaces to the gateway caller: the event is dropped.
         _logger.warning("Failed to send gateway event to the AI event pipeline: %r", e)
@@ -265,6 +190,9 @@ def schedule_gateway_event(
 ) -> None:
     """Start sending the invocation's event in the background, if the export is configured."""
     if not is_enabled():
+        return
+    if len(_pending_tasks) >= _MAX_PENDING_TASKS:
+        _logger.warning("AI event backlog is full; dropping a gateway event")
         return
     task = asyncio.create_task(_emit(request, get_body, is_streaming))
     _pending_tasks.add(task)

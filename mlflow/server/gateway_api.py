@@ -188,8 +188,9 @@ async def _get_request_body(request: Request) -> dict[str, Any]:
     """
     # Check if body was already parsed by auth middleware
     cached_body = getattr(request.state, "cached_body", None)
+    # Copies: handlers pop keys such as "model", and the AI event export reads the body afterwards.
     if isinstance(cached_body, dict):
-        return cached_body
+        return dict(cached_body)
 
     if request.headers.get("content-encoding", "").lower() == "zstd":
         decompressed = _decompress_zstd(await request.body())
@@ -200,7 +201,8 @@ async def _get_request_body(request: Request) -> dict[str, Any]:
 
     # Otherwise parse it now
     try:
-        return await request.json()
+        body = await request.json()
+        return dict(body) if isinstance(body, dict) else body
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {e!s}")
 
