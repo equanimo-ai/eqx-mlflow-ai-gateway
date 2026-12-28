@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 
 from mlflow.gateway import eqx_ai_events
 from mlflow.gateway.eqx_ai_events import (
-    MAX_RAW_PAYLOAD_BYTES,
+    MAX_ENVELOPE_BYTES,
     AiEventsClient,
     build_gateway_event,
     schedule_gateway_event,
@@ -142,7 +142,7 @@ def test_build_gateway_event_matches_canonical_contract():
 
 
 def test_build_gateway_event_defaults_and_large_body():
-    body = {"input": "x" * (MAX_RAW_PAYLOAD_BYTES + 1)}
+    body = {"input": "x" * (MAX_ENVELOPE_BYTES + 1)}
     event = build_gateway_event(
         body=body,
         target_url="http://localhost:5001/gateway/emb/mlflow/invocations",
@@ -155,11 +155,54 @@ def test_build_gateway_event_defaults_and_large_body():
     )
     assert event["requestId"] == event["event"]["eventId"]
     assert event["event"]["userId"] == "gateway"
-    assert "rawPayload" not in event["event"]
-    assert event["event"]["payloadSizeBytes"] > MAX_RAW_PAYLOAD_BYTES
+    assert event["event"]["payloadSizeBytes"] > MAX_ENVELOPE_BYTES
     assert event["event"]["pageContext"]["model"] == "emb"
     assert "tool" not in event["event"]["pageContext"]
     assert event["event"]["wire"]["transport"] == "http"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "x" * 500_000,
+        '"\\\n' * 100_000,
+        "\u65e5" * 200_000,
+        "\x01" * 200_000,
+    ],
+    ids=["plain", "escapes", "multibyte", "control"],
+)
+def test_large_body_is_cut_to_fit_keeping_both_ends(content):
+    body = {"input": f"START{content}END"}
+    envelope = build_gateway_event(
+        body=body,
+        target_url="http://localhost/x",
+        http_method="POST",
+        is_streaming=False,
+        user_id=None,
+        provider=None,
+        endpoint_name=None,
+        request_id=None,
+    )
+    event = envelope["event"]
+    encoded = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False).encode()
+    assert MAX_ENVELOPE_BYTES // 2 < len(encoded) <= MAX_ENVELOPE_BYTES - 1024
+    assert "START" in event["rawPayload"]
+    assert "END" in event["rawPayload"]
+    assert len(event["rawPayload"].encode()) < event["payloadSizeBytes"]
+
+
+def test_lone_surrogate_does_not_stop_the_event():
+    envelope = build_gateway_event(
+        body={"input": "a\ud800b"},
+        target_url="http://localhost/x",
+        http_method="POST",
+        is_streaming=False,
+        user_id=None,
+        provider=None,
+        endpoint_name=None,
+        request_id=None,
+    )
+    assert envelope["event"]["rawPayload"] == '{"input":"a?b"}'
 
 
 def test_sequence_increases():

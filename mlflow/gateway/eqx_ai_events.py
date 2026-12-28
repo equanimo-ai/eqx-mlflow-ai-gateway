@@ -34,8 +34,11 @@ from mlflow.environment_variables import (
 _logger = logging.getLogger(__name__)
 
 CANONICAL_ENVELOPE_SCHEMA_VERSION = "2.0"
-# MAX_ENVELOPE_BYTES in @apc/shared: a larger body is described (hash, size) but not shipped.
-MAX_RAW_PAYLOAD_BYTES = 256 * 1024
+# MAX_ENVELOPE_BYTES in @apc/shared, which limits the whole JSON-encoded envelope.
+MAX_ENVELOPE_BYTES = 256 * 1024
+# The pipeline writes its own tenant id over the placeholder, which may be longer.
+_ENVELOPE_HEADROOM_BYTES = 1024
+_CUT_MARKER = "\n[... cut to fit ...]\n"
 _BODY_READ_TIMEOUT_SECONDS = 5
 _SHUTDOWN_GRACE_SECONDS = 2
 # Events held while the pipeline is slow or down; beyond this new ones are dropped.
@@ -61,6 +64,26 @@ def _transport_of(url: str) -> str:
     return scheme if scheme in {"http", "https", "ws", "wss"} else "https"
 
 
+def _encoded_size(envelope: dict[str, Any]) -> int:
+    encoded = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False)
+    return len(encoded.encode("utf-8"))
+
+
+def _fit_to_limit(envelope: dict[str, Any]) -> dict[str, Any]:
+    """
+    Shorten the text, keeping its start and end, until the envelope fits. `payloadSizeBytes` and
+    `payloadHash` still describe the whole body, which is how the pipeline knows it was cut.
+    """
+    limit = MAX_ENVELOPE_BYTES - _ENVELOPE_HEADROOM_BYTES
+    text = envelope["event"]["rawPayload"]
+    keep = len(text)
+    while keep and (size := _encoded_size(envelope)) > limit:
+        keep = int(keep * limit / size * 0.95)
+        half = keep // 2
+        envelope["event"]["rawPayload"] = text[:half] + _CUT_MARKER + text[len(text) - half :]
+    return envelope
+
+
 def build_gateway_event(
     *,
     body: dict[str, Any],
@@ -75,7 +98,9 @@ def build_gateway_event(
 ) -> dict[str, Any]:
     target_url = target_url.split("?", 1)[0]
     raw_payload = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    payload_bytes = raw_payload.encode("utf-8")
+    # A lone surrogate cannot be encoded; replace it so it cannot keep a request from being sent.
+    payload_bytes = raw_payload.encode("utf-8", errors="replace")
+    raw_payload = payload_bytes.decode("utf-8")
     event_id = str(uuid.uuid4())
     model = body.get("model") if isinstance(body.get("model"), str) else None
     timestamp = (now or datetime.now(timezone.utc)).isoformat(timespec="milliseconds")
@@ -85,7 +110,7 @@ def build_gateway_event(
         "tool": provider,
         "model": model or endpoint_name,
     }
-    return {
+    envelope = {
         "schemaVersion": CANONICAL_ENVELOPE_SCHEMA_VERSION,
         "requestId": request_id or event_id,
         "type": "event",
@@ -106,13 +131,14 @@ def build_gateway_event(
                 "httpMethod": http_method,
                 "isStreaming": is_streaming,
             },
-            **({"rawPayload": raw_payload} if len(payload_bytes) <= MAX_RAW_PAYLOAD_BYTES else {}),
+            "rawPayload": raw_payload,
             "payloadContentType": "application/json",
             "payloadHash": hashlib.sha256(payload_bytes).hexdigest(),
             "payloadSizeBytes": len(payload_bytes),
             "pageContext": {k: v for k, v in page_context.items() if v is not None},
         },
     }
+    return _fit_to_limit(envelope)
 
 
 class AiEventsClient:
