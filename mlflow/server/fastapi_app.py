@@ -28,6 +28,7 @@ from mlflow.assistant.providers.base import assistant_sandbox_enabled
 from mlflow.environment_variables import MLFLOW_ENABLE_REMOTE_ASSISTANT
 from mlflow.exceptions import MlflowException
 from mlflow.gateway.constants import MLFLOW_GATEWAY_DURATION_HEADER, MLFLOW_GATEWAY_OVERHEAD_HEADER
+from mlflow.gateway.eqx_ai_events import close_ai_events_client
 from mlflow.gateway.providers.utils import provider_call_duration_ms
 from mlflow.protos.databricks_pb2 import BAD_REQUEST, ErrorCode
 from mlflow.server import app as flask_app
@@ -352,6 +353,7 @@ async def _lifespan(app: FastAPI):
             "in the sandbox, without full access."
         )
     yield
+    await close_ai_events_client()
 
 
 def create_fastapi_app(flask_app: Flask = flask_app):

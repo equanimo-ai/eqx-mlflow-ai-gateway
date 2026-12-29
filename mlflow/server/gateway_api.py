@@ -50,6 +50,7 @@ from mlflow.gateway.constants import (
     SYSTEM_ONE_CHAT_ROUTE_REJECTION_DETAIL,
     GatewayCaller,
 )
+from mlflow.gateway.eqx_ai_events import schedule_gateway_event
 from mlflow.gateway.guardrail_utils import (
     extract_auth_headers,
     load_guardrails,
@@ -187,8 +188,9 @@ async def _get_request_body(request: Request) -> dict[str, Any]:
     """
     # Check if body was already parsed by auth middleware
     cached_body = getattr(request.state, "cached_body", None)
+    # Copies: handlers pop keys such as "model", and the AI event export reads the body afterwards.
     if isinstance(cached_body, dict):
-        return cached_body
+        return dict(cached_body)
 
     if request.headers.get("content-encoding", "").lower() == "zstd":
         decompressed = _decompress_zstd(await request.body())
@@ -199,7 +201,8 @@ async def _get_request_body(request: Request) -> dict[str, Any]:
 
     # Otherwise parse it now
     try:
-        return await request.json()
+        body = await request.json()
+        return dict(body) if isinstance(body, dict) else body
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {e!s}")
 
@@ -314,6 +317,10 @@ def _record_gateway_invocation(invocation_type: GatewayInvocationType) -> Callab
                         provider_call_duration_ms.get()
                     )
 
+            if request is not None:
+                schedule_gateway_event(
+                    request, get_body=_get_request_body, is_streaming=is_streaming
+                )
             return result
 
         return wrapper
