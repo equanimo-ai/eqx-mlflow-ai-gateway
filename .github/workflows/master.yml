@@ -369,9 +369,13 @@ jobs:
           # and UV_EXCLUDE_NEWER=P7D can make uv backtrack to google-adk==0.0.1
           # when a new stable OTel GCP release is still cooldown-excluded. These
           # tests need google-adk plus vertexai imports from google-cloud-aiplatform.
+          # google-adk needs aiplatform 2.x (the `agentplatform` module), which uv otherwise
+          # backtracks below. TruLens 2.17 raises ParseError where the scorer expects its own error,
+          # and the deepeval floor stops the resolver falling back to a release that needs langchain<1.
           uv pip install \
             -r requirements/test-requirements.txt \
-            deepeval ragas 'arize-phoenix-evals<3.0.0' 'langchain-community<0.4.2' trulens trulens-providers-litellm google-adk google-cloud-aiplatform
+            'deepeval>=4' ragas 'arize-phoenix-evals<3.0.0' 'langchain-community<0.4.2' google-adk 'google-cloud-aiplatform>=2' \
+            'trulens<2.17' 'trulens-core<2.17' 'trulens-feedback<2.17' 'trulens-providers-litellm<2.17'
       - uses: ./.github/actions/show-versions
       - name: Run GenAI Tests (OSS)
         if: matrix.variant == 'oss'
